@@ -1,0 +1,29 @@
+﻿For uploading, requires the upload token
+
+For reading, requires the API Key and the Guild List (or the guild ID and let the edge node retrieve)
+Validate that the guild ID is valid in the list of guilds for the API Key. 
+
+This means that anyone in possession of the API Key can read the logs for any guild that api key has access to.
+
+
+
+Store the retrieval duration for parsing (last 90 days of logs only) centrally
+This will allow to change that duration at any time without having to update the client.
+
+
+the response from the upload
+- received (all the records, but I do dedup them)
+- unique (deduped on the server just in case) - how many were unique (not duplicate)
+- inserted (how many were actually inserted... if the db already has this record, it is not inserted)
+
+- upload is max 500 so need to ensure i never exceed that. if it is, split with multiple sends
+- can it be split in the edge function?
+
+- gotta save who uploaded records which will mean more but then we can filter to "just my token data" instead of global data
+- can i use more than one upload token for more than one reason??? guild AND alliance?
+
+
+inside the react page
+If they want to view attendance, it should send the API key and the guild ID to the edge node to validate that 
+they are indeed the guild leader of that guild. If they are, return the data, if they are not, return an error
+because the page already does validation, the site should be fine, this just stops bots and other things from spamming and getting data

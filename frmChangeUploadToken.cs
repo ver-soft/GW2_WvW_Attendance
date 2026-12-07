@@ -1,12 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Text;
-using System.Windows.Forms;
-
-namespace GW2_WvW_Attendance_Uploader
+﻿namespace GW2_WvW_Attendance_Uploader
 {
     public partial class frmChangeUploadToken : Form
     {
@@ -25,10 +17,22 @@ namespace GW2_WvW_Attendance_Uploader
             return this.txtUploadToken.Text;
         }
 
-        private void cmdOk_Click(object sender, EventArgs e)
+        private async void cmdOk_Click(object sender, EventArgs e)
         {
-            this.DialogResult = DialogResult.OK;
-            this.Close();
+            // attempt to validate the token
+            UploadToken.TokenStatus validationStatus = await UploadToken.Validate(this.txtUploadToken.Text);
+
+            if (validationStatus != UploadToken.TokenStatus.Valid)
+            {
+                MessageBox.Show($"Token validation failed. Check logs for more information.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                this.txtUploadToken.BackColor = Color.MistyRose;
+                this.txtUploadToken.Focus();
+            }
+            else
+            {
+                this.DialogResult = DialogResult.OK;
+                this.Close();
+            }
         }
 
         private void cmdCancel_Click(object sender, EventArgs e)

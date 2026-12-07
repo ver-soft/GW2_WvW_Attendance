@@ -45,7 +45,17 @@ namespace GW2_WvW_Attendance_Uploader
 
             return (success, parsedCount, unparsedLogs, message);
         }
+        public static bool WriteProcessedLogMarkers(List<(string FilePath, FightMetadata Data)> logList)
+        {
+            if(logList == null || logList.Count == 0) { return true; } // nothing to do
 
+            foreach(var log in logList)
+            {
+                WriteProcessedLogMarker(log.FilePath);
+            }
+
+            return true;
+        }
         public static bool WriteProcessedLogMarker(string processedLogFile)
         {
             bool writtenSuccessfully = true;
@@ -54,7 +64,7 @@ namespace GW2_WvW_Attendance_Uploader
             {
                 // Get just the filename from the path as we will create a 0 length file to track we parsed later
                 string parsedLogFileName = Path.GetFileName(processedLogFile);
-                string markerFileName = $"{Configuration.ArcDPSCombatLogFilePath}{parsedLogFileName}{Configuration.ParsedCombatLogsExtensionAddon}";
+                string markerFileName = $"{Configuration.ParsedCombatLogsFilePath}{parsedLogFileName}{Configuration.ParsedCombatLogsExtensionAddon}";
 
                 // Fast Exit if already exists
                 if (File.Exists(markerFileName)) { return writtenSuccessfully; }
@@ -68,7 +78,7 @@ namespace GW2_WvW_Attendance_Uploader
                 }
 
                 // Create the marker file
-                using var fs = File.Create($"{Configuration.ArcDPSCombatLogFilePath}{parsedLogFileName}{Configuration.ParsedCombatLogsExtensionAddon}");
+                using var fs = File.Create($"{Configuration.ParsedCombatLogsFilePath}{parsedLogFileName}{Configuration.ParsedCombatLogsExtensionAddon}");
             }
             catch (Exception ex)
             {

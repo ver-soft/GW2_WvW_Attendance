@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace GW2_WvW_Attendance_Uploader.CombarParsing
+namespace GW2_WvW_Attendance_Uploader.CombatParsing
 {
     using System;
     using System.IO;

@@ -28,6 +28,7 @@
         /// </summary>
         private void InitializeComponent()
         {
+            components = new System.ComponentModel.Container();
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(frmMain));
             grpArcDPS = new GroupBox();
             cmdModifyCombatFolder = new Button();
@@ -39,6 +40,7 @@
             chkAutoStartApp = new CheckBox();
             chkProcessFilesOnStartup = new CheckBox();
             groupBox2 = new GroupBox();
+            lblCombatFileErrors = new Label();
             lblTotalCombatLogsProcessed = new Label();
             lblCombatLogsToParse = new Label();
             label8 = new Label();
@@ -48,7 +50,8 @@
             cmdSaveUploadToken = new Button();
             lblUploadToken = new Label();
             label3 = new Label();
-            lblCombatFileErrors = new Label();
+            progressBarCombatLogParsing = new ProgressBar();
+            combatLogProcessTimer = new System.Windows.Forms.Timer(components);
             grpArcDPS.SuspendLayout();
             grpHygienAndPreferences.SuspendLayout();
             groupBox2.SuspendLayout();
@@ -150,9 +153,9 @@
             chkProcessFilesOnStartup.AutoSize = true;
             chkProcessFilesOnStartup.Location = new Point(17, 73);
             chkProcessFilesOnStartup.Name = "chkProcessFilesOnStartup";
-            chkProcessFilesOnStartup.Size = new Size(414, 19);
+            chkProcessFilesOnStartup.Size = new Size(526, 19);
             chkProcessFilesOnStartup.TabIndex = 0;
-            chkProcessFilesOnStartup.Text = "Process any outstanding files automatically (on startup or when detected)";
+            chkProcessFilesOnStartup.Text = "Process any outstanding files automatically (on startup or when detected - on 30 second timer)";
             chkProcessFilesOnStartup.UseVisualStyleBackColor = true;
             chkProcessFilesOnStartup.CheckedChanged += chkProcessFilesOnStartup_CheckedChanged;
             // 
@@ -169,6 +172,14 @@
             groupBox2.TabIndex = 8;
             groupBox2.TabStop = false;
             groupBox2.Text = "Processing Information";
+            // 
+            // lblCombatFileErrors
+            // 
+            lblCombatFileErrors.ForeColor = Color.Red;
+            lblCombatFileErrors.Location = new Point(318, 22);
+            lblCombatFileErrors.Name = "lblCombatFileErrors";
+            lblCombatFileErrors.Size = new Size(347, 32);
+            lblCombatFileErrors.TabIndex = 7;
             // 
             // lblTotalCombatLogsProcessed
             // 
@@ -257,19 +268,26 @@
             label3.TabIndex = 2;
             label3.Text = "Upload Token:";
             // 
-            // lblCombatFileErrors
+            // progressBarCombatLogParsing
             // 
-            lblCombatFileErrors.ForeColor = Color.Red;
-            lblCombatFileErrors.Location = new Point(318, 22);
-            lblCombatFileErrors.Name = "lblCombatFileErrors";
-            lblCombatFileErrors.Size = new Size(347, 32);
-            lblCombatFileErrors.TabIndex = 7;
+            progressBarCombatLogParsing.Location = new Point(12, 351);
+            progressBarCombatLogParsing.Name = "progressBarCombatLogParsing";
+            progressBarCombatLogParsing.Size = new Size(427, 23);
+            progressBarCombatLogParsing.Style = ProgressBarStyle.Continuous;
+            progressBarCombatLogParsing.TabIndex = 10;
+            // 
+            // combatLogProcessTimer
+            // 
+            combatLogProcessTimer.Enabled = true;
+            combatLogProcessTimer.Interval = 30000;
+            combatLogProcessTimer.Tick += combatLogProcessTimer_Tick;
             // 
             // frmMain
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(699, 386);
+            Controls.Add(progressBarCombatLogParsing);
             Controls.Add(grpGW2Configurations);
             Controls.Add(groupBox2);
             Controls.Add(cmdParse);
@@ -315,5 +333,7 @@
         private Button cmdSaveUploadToken;
         private CheckBox chkStartMinimized;
         private Label lblCombatFileErrors;
+        private ProgressBar progressBarCombatLogParsing;
+        private System.Windows.Forms.Timer combatLogProcessTimer;
     }
 }

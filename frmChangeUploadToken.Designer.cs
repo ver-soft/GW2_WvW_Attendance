@@ -78,7 +78,7 @@
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
             CancelButton = cmdCancel;
-            ClientSize = new Size(673, 71);
+            ClientSize = new Size(683, 81);
             ControlBox = false;
             Controls.Add(cmdCancel);
             Controls.Add(cmdOk);

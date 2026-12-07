@@ -8,6 +8,7 @@ namespace GW2_WvW_Attendance_Uploader
 
         #region Upload Token Configuration
         public static string UploadToken { get; set; } = "";
+        public static bool TokenInvalid { get; set; } = false;
 
         #endregion
 
@@ -35,10 +36,6 @@ namespace GW2_WvW_Attendance_Uploader
         public static string ParsedCombatLogsFilePath { get; } = ".\\parsed_logs\\";
         public static string ParsedCombatLogsExtensionAddon { get; } = ".parsed";
 
-        #endregion
-
-        #region Parser Configuration
-        public static int MaxParallelParsingTasks { get; set; } = 2; // Maximum number of parallel parsing tasks
         #endregion
 
         #region Configuration File
@@ -97,12 +94,6 @@ namespace GW2_WvW_Attendance_Uploader
                 configFileContent.AppendLine($"ShowInTaskbar={showInTaskbar}");
                 configFileContent.AppendLine($"AutoProcessLogs={autoProcess}");
                 configFileContent.AppendLine();
-
-                configFileContent.AppendLine("////////////////////////////////////////////////////");
-                configFileContent.AppendLine("// System Preferences - change with caution");
-                configFileContent.AppendLine("////////////////////////////////////////////////////");
-                configFileContent.AppendLine($"MaxParallelParsingTasks={MaxParallelParsingTasks}");
-
 
                 // Write the configuration file
                 File.WriteAllText($"{Configuration.ConfigurationFilePath}{Configuration.ConfigurationFileName}", configFileContent.ToString());
@@ -182,9 +173,6 @@ namespace GW2_WvW_Attendance_Uploader
                             break;
                         case "AutoProcessLogs":
                             Configuration.AutoProcessLogs = bool.TryParse(value, out bool autoProcess) && autoProcess;
-                            break;
-                        case "MaxParallelParsingTasks":
-                            Configuration.MaxParallelParsingTasks = int.TryParse(value, out int maxTasks) ? Math.Max(1, maxTasks) : 4;
                             break;
                         default:
                             _ = Logger.Log($"[WARNING] Unknown configuration key: {key}");

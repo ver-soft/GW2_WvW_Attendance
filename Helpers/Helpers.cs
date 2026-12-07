@@ -1,9 +1,9 @@
 ﻿
 using Microsoft.Win32;
 
-namespace GW2_WvW_Attendance_Uploader
+namespace GW2_WvW_Attendance_Uploader.Helpers
 {
-    internal class Helpers
+    internal class HelperFunctions
     {
         #region Startup Management
         public static (bool, string) AddApplicationToStartup(bool addToStartup)

@@ -12,14 +12,13 @@ namespace GW2_WvW_Attendance_Uploader
         #region Form level variables
 
         private bool _isLoading = false;
-        private DirectoryMonitor? _directoryMonitor = null;
+        private bool _timerProtector = false;
+        private bool _autoProcessFiles = false;
 
         private NotifyIcon? _trayIcon;
         private ContextMenuStrip? _trayMenu;
         private bool _hasShownTrayTip = false;
         private Icon? _appIcon;
-
-        List<string>? _unprocessedCombatLogs = null;
 
         #endregion
 
@@ -52,7 +51,7 @@ namespace GW2_WvW_Attendance_Uploader
                 null,
                 Timeout.Infinite,
                 executeOnlyOnce: false);
-        
+
             #endregion
 
             InitializeTrayIcon();
@@ -67,6 +66,8 @@ namespace GW2_WvW_Attendance_Uploader
 
             var (loadConfigSuccess, loadConfigError) = Configuration.LoadConfiguration();
 
+            UploadToken.Token = Configuration.UploadToken;
+
             lblUploadToken.Text = Configuration.UploadToken;
             lblCombatLogFolder.Text = Configuration.ArcDPSCombatLogFilePath;
             chkAutoStartApp.Checked = Configuration.AutoRunOnStartup;
@@ -76,10 +77,10 @@ namespace GW2_WvW_Attendance_Uploader
 
             // This may be the very first load
             // If it is, the ArcDPS directory will be blank, so, use the path detector to locate it if we can
-            if(Configuration.ArcDPSCombatLogFilePath == "")
+            if (Configuration.ArcDPSCombatLogFilePath == "")
             {
                 // If it cannot locate it through the logic, it will default to what would be ArcDPS default install
-                string detectedPath = CombarParsing.ArcDpsPathDetector.DetectCombatLogDirectory();
+                string detectedPath = CombatParsing.ArcDpsPathDetector.DetectCombatLogDirectory();
                 // update the configuration with the arc path and set the label
                 Configuration.UpdateConfiguration(theArcDPSPath: detectedPath);
                 lblCombatLogFolder.Text = Configuration.ArcDPSCombatLogFilePath;
@@ -103,12 +104,12 @@ namespace GW2_WvW_Attendance_Uploader
 
             // react to the settings and make the app run accordingly
             // Validate the auto start setting and update the registry if needed
-            var (isInStartup, isInStartupError) = Helpers.IsApplicationInStartup();
+            var (isInStartup, isInStartupError) = Helpers.HelperFunctions.IsApplicationInStartup();
             if (isInStartup != Configuration.AutoRunOnStartup)
             {
                 _ = Logger.Log("[WARNING] Autostart settings differ from registry. Attempting to update...");
                 // Attempt to update the registry for auto start
-                var (isSuccess, errorString) = Helpers.AddApplicationToStartup(Configuration.AutoRunOnStartup);
+                var (isSuccess, errorString) = Helpers.HelperFunctions.AddApplicationToStartup(Configuration.AutoRunOnStartup);
                 if (!isSuccess)
                 {
                     // Old values will remain
@@ -128,47 +129,11 @@ namespace GW2_WvW_Attendance_Uploader
             _ = Logger.Log($"[INITIALIZATION] Application showing in taskbar: {Configuration.ShowInTaskbar}...");
 
             splashScreen.UpdateStatus("Checking for logs...");
-            var(success, processedLogs, unprocessedLogs, message) = CombatLogFilesHelper.RetrieveCombatLogInformation();
-            if(!success)
-            {
-                _ = Logger.Log($"[INITIALIZATION] FAILURE: Failed to retrieve combat log information: {message}...");
-                this.lblCombatFileErrors.Text = $"There was an issue retrieving combat log information.{Environment.NewLine} {message}...";
-
-                if (message!= null && message.StartsWith("ArcDPS folder not found."))
-                {
-                    lblCombatLogFolder.BackColor = Color.MistyRose;
-                }
-            }
-            else
-            {
-                this.lblTotalCombatLogsProcessed.Text = processedLogs.ToString();
-                this.lblCombatLogsToParse.Text = unprocessedLogs?.Count().ToString();
-                _unprocessedCombatLogs = unprocessedLogs; // store for later use
-
-                _ = Logger.Log($"[INITIALIZATION] Combat log information. Processed: {processedLogs}...    Unprocessed: {unprocessedLogs?.Count()}");
-            }
-
-            // We ALWAYS want to monitor our folder so we can increment out outstanding count as files come in (even if we are not processing them)
-            try
-            {
-                _directoryMonitor = new DirectoryMonitor(Configuration.ArcDPSCombatLogFilePath);
-                _directoryMonitor.FileReady += OnNewCombatLogDetected;
-                _directoryMonitor.Start();
-                _ = Logger.Log($"[INITIALIZATION] Monitoring folder {lblCombatLogFolder.Text}...");
-            }
-            catch (Exception ex)
-            {
-                // Log and notify the user but the on startup will still work for bulk files, just not realtime monitoring
-                _ = Logger.Log($"[INITIALIZATION] FAILURE: Failed to setup directory monitor: {ex.Message}");
-            }
+            updateCombatLogInformation("[INITIALIZATION");
 
             // If we are autoprocessing files, start the file watcher, then, trigger the processing of any outstanding files
-            if (Configuration.AutoProcessLogs)
-            {
-                // Trigger the processing of any outstanding files (do this at the very end)
-                // ***********************************************
-            }
-
+            // the timer tick will automatically pick up the files
+            _autoProcessFiles = Configuration.AutoProcessLogs;
 
             #endregion
 
@@ -244,6 +209,8 @@ namespace GW2_WvW_Attendance_Uploader
         {
             if (_isLoading) { return; } // don't do any updates if loading
 
+            _timerProtector = true; // Don't let the timer tick while we are updating anything
+
             // Show the upload token dialog for the user to enter
             frmChangeUploadToken frmChangeUploadToken = new frmChangeUploadToken();
             // Prepopulate the existing token
@@ -273,11 +240,15 @@ namespace GW2_WvW_Attendance_Uploader
                     MessageBox.Show($"Failed to update upload token: {errorString}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
+
+            _timerProtector = false; // let the timer do its thing again
         }
 
         private void cmdModifyCombatFolder_Click(object sender, EventArgs e)
         {
             if (_isLoading) { return; } // don't do any updates if loading
+
+            _timerProtector = true; // Don't let the timer tick while we are updating anything
 
             // Show the ArcDPS combat log folder dialog for the user to enter
             using (var folderDialog = new FolderBrowserDialog())
@@ -300,70 +271,11 @@ namespace GW2_WvW_Attendance_Uploader
                         // Update the new data
                         lblCombatLogFolder.Text = folderDialog.SelectedPath;
                         lblCombatLogFolder.BackColor = SystemColors.Window;
-                        lblCombatFileErrors.Text = "";
+                        SetMessageLabelText("", Color.MistyRose);
                         _ = Logger.Log("[INFO] Combat log folder was updated...");
 
-
                         // update the log file information
-                        var (success, processedLogs, unprocessedLogs, message) = CombatLogFilesHelper.RetrieveCombatLogInformation();
-                        if (!success)
-                        {
-                            _ = Logger.Log($"[ERROR] FAILURE: Failed to retrieve combat log information: {message}...");
-                            this.lblCombatFileErrors.Text = $"There was an issue retrieving combat log information.{Environment.NewLine} {message}...";
-
-                            if (message != null && message.StartsWith("ArcDPS folder not found."))
-                            {
-                                lblCombatLogFolder.BackColor = Color.MistyRose;
-                            }
-                        }
-                        else
-                        {
-                            this.lblTotalCombatLogsProcessed.Text = processedLogs.ToString();
-                            this.lblCombatLogsToParse.Text = unprocessedLogs?.Count().ToString();
-                            _unprocessedCombatLogs = unprocessedLogs; // store for later use
-
-                            _ = Logger.Log($"[INFO] Combat log information. Processed: {processedLogs}...    Unprocessed: {unprocessedLogs?.Count()}");
-                        }
-
-
-                        // update the directory monitor
-                        try
-                        {
-                            // Dispose of the old monitor if it exists (sanity check to not dispose of a null object)
-                            if (_directoryMonitor != null)
-                            {
-                                // disconnect the callback
-                                _directoryMonitor.FileReady -= OnNewCombatLogDetected;
-                                // Dispose stops the existing watcher and cleans up resources
-                                _directoryMonitor?.Dispose();
-                                // Create a new one for the new folder
-                                _directoryMonitor = new DirectoryMonitor(folderDialog.SelectedPath);
-                                _directoryMonitor.FileReady += OnNewCombatLogDetected;
-                                _directoryMonitor.Start();
-                                _ = Logger.Log($"[INFO] Monitoring new folder {lblCombatLogFolder.Text}...");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            // Log and notify the user but the on startup will still work for bulk files, just not realtime monitoring
-                            _ = Logger.Log($"[ERROR] Failed to update directory monitor: {ex.Message}");
-                            MessageBox.Show($"Failed to update directory monitor for realtime file processing: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-
-                        // If we were monitoring a log folder, then, we need to update that monitor to the new folder
-                        if (chkProcessFilesOnStartup.Checked)
-                        {
-                            // process any outstanding files
-
-
-
-
-
-
-
-
-
-                        }
+                        updateCombatLogInformation("[COMBAT FOLDER CHANGE]");
                     }
                     else
                     {
@@ -372,12 +284,84 @@ namespace GW2_WvW_Attendance_Uploader
                     }
                 }
             }
+
+            _timerProtector = false; // let the timer do its thing again
         }
 
         private void cmdParse_Click(object sender, EventArgs e)
         {
+            // forward to the function to do the work
+            DoParseFiles();
         }
 
+        private async void DoParseFiles()
+        {
+            try
+            {
+                _timerProtector = true; // Don't let the timer tick while we are updating anything
+
+                // Don't allow changing of items that could impact processing
+                chkProcessFilesOnStartup.Enabled = false;
+
+                _trayMenu?.Items[1].Enabled = false;
+
+                cmdParse.Enabled = false;
+                cmdModifyCombatFolder.Enabled = false;
+                cmdSaveUploadToken.Enabled = false;
+                cmdParse.Text = "Processing ...";
+
+                Helpers.DoParseLogs logParser = new Helpers.DoParseLogs();
+                
+                var parseLogsResponse = await Task.Run(() => logParser.ParseAndUploadSequentialAsync());
+
+                ///////////////////////////////////////////////
+                /// deal with the response here
+                ///////////////////////////////////////////////
+                switch (parseLogsResponse.Status)
+                {
+                    case Helpers.ParseLogsResponse.StatusCode.Failed:
+                        SetMessageLabelText($"Uploader encountered a failure on upload.{Environment.NewLine}Please check the logs for more information...", Color.Red);
+                        break;
+                    case Helpers.ParseLogsResponse.StatusCode.PartialSuccess:
+                        SetMessageLabelText("Uploader encountered a partial failure...", Color.Red);
+                        break;
+                    case Helpers.ParseLogsResponse.StatusCode.Failed_ArcDPSPath:
+                        SetMessageLabelText("Invalid ArcDPS Path...", Color.Red);
+                        lblCombatLogFolder.BackColor = Color.MistyRose;
+                        break;
+                    case Helpers.ParseLogsResponse.StatusCode.Failed_BadToken:
+                        SetMessageLabelText("Invalid Upload Token...", Color.Red);
+                        lblUploadToken.BackColor = Color.MistyRose;
+                        break;
+                    case Helpers.ParseLogsResponse.StatusCode.Failed_CombatLogRetrieval:
+                        SetMessageLabelText("Uploader encountered an issue retrieving combat logs.{Environment.NewLine}Please check the logs for more information....", Color.Red);
+                        break;
+                    case Helpers.ParseLogsResponse.StatusCode.Failed_NoLogs:
+                        SetMessageLabelText("Uploader found no logs to process....", this.label2.ForeColor);
+                        break;
+                    case Helpers.ParseLogsResponse.StatusCode.Success:
+                        SetMessageLabelText($"Uploaded Successfully: {DateTime.Now.ToString("yyyy-MM-dd hh:mm:ss")}", this.label2.ForeColor);
+
+                        break;
+                }
+            }
+            finally
+            {
+                // Reallow changing
+                cmdParse.Text = "Process Outstanding Combat Logs";
+                cmdParse.Enabled = true;
+                cmdModifyCombatFolder.Enabled = true;
+                cmdSaveUploadToken.Enabled = true;
+
+                updateCombatLogInformation("[PARSER]");
+
+                _trayMenu?.Items[1].Enabled = true;
+
+                chkProcessFilesOnStartup.Enabled = true;
+
+                _timerProtector = false; // let the timer do its thing again
+            }
+        }
 
         #endregion
 
@@ -397,7 +381,7 @@ namespace GW2_WvW_Attendance_Uploader
             if (isSuccess)
             {
                 // Attempt to update the registry for auto start
-                (isSuccess, messageString) = Helpers.AddApplicationToStartup(chkAutoStartApp.Checked);
+                (isSuccess, messageString) = Helpers.HelperFunctions.AddApplicationToStartup(chkAutoStartApp.Checked);
                 if (isSuccess)
                 {
                     _ = Logger.Log($"[INFO] Auto start settings updated successfully to: {chkAutoStartApp.Checked}");
@@ -491,17 +475,8 @@ namespace GW2_WvW_Attendance_Uploader
             // if the save was successful
             if (isSuccess)
             {
-                // turning the auto start on
-                if (chkProcessFilesOnStartup.Checked)
-                {
-                    // Process any existing files in the folder that are not yet processed
-
-
-
-
-
-
-                }
+                // set the flag to auto process based on the check state
+                _autoProcessFiles = chkProcessFilesOnStartup.Checked;
 
                 _ = Logger.Log($"[INFO] Process files on startup changed to: {chkProcessFilesOnStartup.Checked}");
             }
@@ -519,15 +494,6 @@ namespace GW2_WvW_Attendance_Uploader
         }
 
         #endregion
-
-        private async void OnNewCombatLogDetected(string filePath)
-        {
-            // Handle the new combat log file event
-            _ = Logger.Log($"[INFO] New combat log detected: {filePath}");
-            // Add logic to process the new combat log file as needed
-            // if we are to process, go ahead
-            // if not, we just update counters
-        }
 
         private void frmMain_FormClosing(object sender, FormClosingEventArgs e)
         {
@@ -552,23 +518,57 @@ namespace GW2_WvW_Attendance_Uploader
             else
             {
                 // ApplicationExitCall (from tray) or WindowsShutDown -> allow close and clean up
+                _autoProcessFiles = false;
+
                 _trayIcon?.Visible = false;
                 _trayIcon?.Dispose();
                 // Unregister
                 _registeredWait?.Unregister(_showEvent);
                 _showEvent.Dispose();
-
-                // make sure we clean up our resources
-                if (_directoryMonitor != null)
-                {
-                    // disconnect the callback
-                    _directoryMonitor.FileReady -= OnNewCombatLogDetected;
-                    // Dispose stops the existing watcher and cleans up resources
-                    _directoryMonitor?.Dispose();
-                    _directoryMonitor = null;
-                }
             }
         }
 
+        private void combatLogProcessTimer_Tick(object sender, EventArgs e)
+        { 
+            // we don't want the timer tick to activate anything while we are in the midst of processing any logs
+            if (_timerProtector == false && _autoProcessFiles == true)
+            {
+                DoParseFiles(); // Do Parse protects us so we don't need to
+            }
+
+            // update the screen with new stats
+            updateCombatLogInformation("[TIMER TICK]");
+        }
+
+        private void updateCombatLogInformation(string logStage)
+        {
+            var (success, processedLogs, unprocessedLogs, message) = CombatLogFilesHelper.RetrieveCombatLogInformation();
+            if (!success)
+            {
+                _ = Logger.Log($"{logStage} FAILURE: Failed to retrieve combat log information: {message}...");
+                SetMessageLabelText($"There was an issue retrieving combat log information.{Environment.NewLine} {message}...", Color.MistyRose);
+                
+
+                if (message != null && message.StartsWith("ArcDPS folder not found."))
+                {
+                    lblCombatLogFolder.BackColor = Color.MistyRose;
+                }
+            }
+            else
+            {
+                //SetMessageLabelText("", Color.MistyRose);
+                //lblCombatLogFolder.BackColor = SystemColors.Window;
+                this.lblTotalCombatLogsProcessed.Text = processedLogs.ToString();
+                this.lblCombatLogsToParse.Text = unprocessedLogs?.Count().ToString();
+
+                _ = Logger.Log($"{logStage} Combat log information. Processed: {processedLogs}...    Unprocessed: {unprocessedLogs?.Count()}...");
+            }
+        }
+
+        private void SetMessageLabelText(string text, Color fontColor)
+        {
+            this.lblCombatFileErrors.Text = text;
+            this.lblCombatFileErrors.ForeColor = fontColor;
+        }
     }
 }
