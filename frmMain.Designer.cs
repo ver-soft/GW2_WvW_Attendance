@@ -39,7 +39,7 @@
             chkShowInTaskbar = new CheckBox();
             chkAutoStartApp = new CheckBox();
             chkProcessFilesOnStartup = new CheckBox();
-            groupBox2 = new GroupBox();
+            grpProcessingInformation = new GroupBox();
             lblCombatFileErrors = new Label();
             lblTotalCombatLogsProcessed = new Label();
             lblCombatLogsToParse = new Label();
@@ -50,11 +50,13 @@
             cmdSaveUploadToken = new Button();
             lblUploadToken = new Label();
             label3 = new Label();
-            progressBarCombatLogParsing = new ProgressBar();
             combatLogProcessTimer = new System.Windows.Forms.Timer(components);
+            lblVersion = new Label();
+            lblVersionMessage = new Label();
+            cmdUpdateApplication = new Button();
             grpArcDPS.SuspendLayout();
             grpHygienAndPreferences.SuspendLayout();
-            groupBox2.SuspendLayout();
+            grpProcessingInformation.SuspendLayout();
             grpGW2Configurations.SuspendLayout();
             SuspendLayout();
             // 
@@ -159,19 +161,19 @@
             chkProcessFilesOnStartup.UseVisualStyleBackColor = true;
             chkProcessFilesOnStartup.CheckedChanged += chkProcessFilesOnStartup_CheckedChanged;
             // 
-            // groupBox2
+            // grpProcessingInformation
             // 
-            groupBox2.Controls.Add(lblCombatFileErrors);
-            groupBox2.Controls.Add(lblTotalCombatLogsProcessed);
-            groupBox2.Controls.Add(lblCombatLogsToParse);
-            groupBox2.Controls.Add(label8);
-            groupBox2.Controls.Add(label4);
-            groupBox2.Location = new Point(12, 12);
-            groupBox2.Name = "groupBox2";
-            groupBox2.Size = new Size(671, 64);
-            groupBox2.TabIndex = 8;
-            groupBox2.TabStop = false;
-            groupBox2.Text = "Processing Information";
+            grpProcessingInformation.Controls.Add(lblCombatFileErrors);
+            grpProcessingInformation.Controls.Add(lblTotalCombatLogsProcessed);
+            grpProcessingInformation.Controls.Add(lblCombatLogsToParse);
+            grpProcessingInformation.Controls.Add(label8);
+            grpProcessingInformation.Controls.Add(label4);
+            grpProcessingInformation.Location = new Point(12, 12);
+            grpProcessingInformation.Name = "grpProcessingInformation";
+            grpProcessingInformation.Size = new Size(671, 64);
+            grpProcessingInformation.TabIndex = 8;
+            grpProcessingInformation.TabStop = false;
+            grpProcessingInformation.Text = "Processing Information";
             // 
             // lblCombatFileErrors
             // 
@@ -268,28 +270,53 @@
             label3.TabIndex = 2;
             label3.Text = "Upload Token:";
             // 
-            // progressBarCombatLogParsing
-            // 
-            progressBarCombatLogParsing.Location = new Point(12, 351);
-            progressBarCombatLogParsing.Name = "progressBarCombatLogParsing";
-            progressBarCombatLogParsing.Size = new Size(427, 23);
-            progressBarCombatLogParsing.Style = ProgressBarStyle.Continuous;
-            progressBarCombatLogParsing.TabIndex = 10;
-            // 
             // combatLogProcessTimer
             // 
             combatLogProcessTimer.Enabled = true;
             combatLogProcessTimer.Interval = 30000;
             combatLogProcessTimer.Tick += combatLogProcessTimer_Tick;
             // 
+            // lblVersion
+            // 
+            lblVersion.AutoSize = true;
+            lblVersion.Location = new Point(12, 355);
+            lblVersion.Name = "lblVersion";
+            lblVersion.Size = new Size(81, 15);
+            lblVersion.TabIndex = 5;
+            lblVersion.Text = "Version 0.0.0.0";
+            // 
+            // lblVersionMessage
+            // 
+            lblVersionMessage.AutoSize = true;
+            lblVersionMessage.Location = new Point(118, 355);
+            lblVersionMessage.Name = "lblVersionMessage";
+            lblVersionMessage.Size = new Size(110, 15);
+            lblVersionMessage.TabIndex = 10;
+            lblVersionMessage.Text = "<version message>";
+            // 
+            // cmdUpdateApplication
+            // 
+            cmdUpdateApplication.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            cmdUpdateApplication.ForeColor = Color.DarkGreen;
+            cmdUpdateApplication.Location = new Point(364, 351);
+            cmdUpdateApplication.Name = "cmdUpdateApplication";
+            cmdUpdateApplication.Size = new Size(75, 23);
+            cmdUpdateApplication.TabIndex = 11;
+            cmdUpdateApplication.Text = "Update!";
+            cmdUpdateApplication.UseVisualStyleBackColor = true;
+            cmdUpdateApplication.Visible = false;
+            cmdUpdateApplication.Click += cmdUpdateApplication_Click;
+            // 
             // frmMain
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(699, 386);
-            Controls.Add(progressBarCombatLogParsing);
+            Controls.Add(cmdUpdateApplication);
+            Controls.Add(lblVersionMessage);
+            Controls.Add(lblVersion);
             Controls.Add(grpGW2Configurations);
-            Controls.Add(groupBox2);
+            Controls.Add(grpProcessingInformation);
             Controls.Add(cmdParse);
             Controls.Add(grpHygienAndPreferences);
             Controls.Add(grpArcDPS);
@@ -300,15 +327,17 @@
             StartPosition = FormStartPosition.CenterScreen;
             Text = "GW2 WvW Attendance Uploader";
             FormClosing += frmMain_FormClosing;
+            Shown += frmMain_Shown;
             grpArcDPS.ResumeLayout(false);
             grpArcDPS.PerformLayout();
             grpHygienAndPreferences.ResumeLayout(false);
             grpHygienAndPreferences.PerformLayout();
-            groupBox2.ResumeLayout(false);
-            groupBox2.PerformLayout();
+            grpProcessingInformation.ResumeLayout(false);
+            grpProcessingInformation.PerformLayout();
             grpGW2Configurations.ResumeLayout(false);
             grpGW2Configurations.PerformLayout();
             ResumeLayout(false);
+            PerformLayout();
         }
 
         #endregion
@@ -321,7 +350,7 @@
         private CheckBox chkShowInTaskbar;
         private CheckBox chkAutoStartApp;
         private CheckBox chkProcessFilesOnStartup;
-        private GroupBox groupBox2;
+        private GroupBox grpProcessingInformation;
         private Label lblTotalCombatLogsProcessed;
         private Label lblCombatLogsToParse;
         private Button cmdParse;
@@ -333,7 +362,9 @@
         private Button cmdSaveUploadToken;
         private CheckBox chkStartMinimized;
         private Label lblCombatFileErrors;
-        private ProgressBar progressBarCombatLogParsing;
         private System.Windows.Forms.Timer combatLogProcessTimer;
+        private Label lblVersion;
+        private Label lblVersionMessage;
+        private Button cmdUpdateApplication;
     }
 }

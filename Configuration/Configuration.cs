@@ -43,9 +43,21 @@ namespace GW2_WvW_Attendance_Uploader
         public static string ConfigurationFileName { get; } = "GW2_WvW_Attendance_Uploader.config";
         #endregion
 
+        public static string AppVersion { get; set; } = "";
+        public static string LatestVersion { get; set; } = "";
        
 
         #region Read / Write Functions
+        /// <summary>
+        /// Performs the update and write of the changes sent in for the configuration file
+        /// </summary>
+        /// <param name="theUploadToken"></param>
+        /// <param name="theArcDPSPath"></param>
+        /// <param name="doAutoRunOnStartup"></param>
+        /// <param name="doStartApplicationMinimized"></param>
+        /// <param name="doShowInTaskbar"></param>
+        /// <param name="doAutoProcessLogs"></param>
+        /// <returns></returns>
         public static (bool, string) UpdateConfiguration(string? theUploadToken = null, 
                                                          string? theArcDPSPath = null, 
                                                          bool? doAutoRunOnStartup = null, 
@@ -119,6 +131,10 @@ namespace GW2_WvW_Attendance_Uploader
             return (success, errorMessage);
         }
 
+        /// <summary>
+        /// Loads the configuration file data. if it does not load, it will just use defaults
+        /// </summary>
+        /// <returns></returns>
         public static (bool, string) LoadConfiguration()
         {
             // If no configuration file exists, then simply use the default values and return

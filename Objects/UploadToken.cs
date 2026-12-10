@@ -1,4 +1,5 @@
-﻿using GW2_WvW_Attendance_Uploader.Supabase;
+﻿using GW2_WvW_Attendance_Uploader.Exceptions;
+using GW2_WvW_Attendance_Uploader.Supabase;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -50,18 +51,39 @@ namespace GW2_WvW_Attendance_Uploader
         }
         internal async static Task<TokenStatus> Validate(string tokenToValidate)
         {
-            var validationResult = await TokenValidation.ValidateToken(tokenToValidate);
+            try
+            {
+                bool validationResult = await TokenValidation.ValidateToken(tokenToValidate);
 
-            if (validationResult is { Valid: true })
-            {
-                // set the expiration time to 12 hours into the future
-                TokenValidationExpiration = DateTime.Now.AddHours(+12);
-                _tokenStatus = TokenStatus.Valid;
-                Token = tokenToValidate;
+                if (validationResult) // always returns true from above, or an exception if not valid
+                {
+                    // set the expiration time to 12 hours into the future
+                    TokenValidationExpiration = DateTime.Now.AddHours(+12);
+                    _tokenStatus = TokenStatus.Valid;
+                    Token = tokenToValidate;
+                }
             }
-            else // validation failed
+
+            catch (MissingSupabaseUploadTokenException mtex)
             {
-                _tokenStatus = (validationResult?.Error?.Contains("Invalid or inactive", StringComparison.OrdinalIgnoreCase) == true) ? TokenStatus.Invalid : TokenStatus.Unknown;
+                // The call was missing a token in the first place so we don't know the status
+                _tokenStatus = TokenStatus.Unknown;
+                _ = Logger.Log($"[VALIDATION] ERROR: Unkown token status: {mtex.Message}");
+                throw;
+            }
+            catch (InvalidSupabaseUploadTokenException itex)
+            {
+                // The call was missing a token in the first place so we don't know the status
+                _tokenStatus = TokenStatus.Invalid;
+                _ = Logger.Log($"[VALIDATION] ERROR: Invalid token: {itex.Message}");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _tokenStatus = TokenStatus.Unknown;
+                _ = Logger.Log($"[VALIDATION] ERROR: Unkown token status: {ex.Message}");
+                throw;
+
             }
 
             return _tokenStatus;

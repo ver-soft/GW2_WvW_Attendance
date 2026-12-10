@@ -1,5 +1,7 @@
 ﻿
 using Microsoft.Win32;
+using System.Security.Permissions;
+using static GW2_WvW_Attendance_Uploader.UploadToken;
 
 namespace GW2_WvW_Attendance_Uploader.Helpers
 {
@@ -84,74 +86,120 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
 
         #endregion
 
-        #region Directory Monitoring
+        #region Combat Logs
 
-        public static (bool, string) StartMonitoringDirectory(string directoryPath, FileSystemEventHandler onChangedHandler)
+        /// <summary>
+        /// Function to retrieve the counts for and returns
+        ///   1) outstanding logs to be processed (count)
+        ///   2) processed logs (count)
+        ///   3) outstanding logs to be processed (List)
+        ///   
+        ///  Will raise an exception if one is encountered
+        ///  - Exception
+        ///  - ArcDPSFolderNotFoundException
+        /// </summary>
+        /// <returns></returns>
+        /// <exception cref="Exceptions.ArcDPSFolderNotFoundException"></exception>
+        public static (int processedLogsCount, int outstandingLogsCount, List<string>? outstandingLogsList) RetrieveCombatLogData()
         {
-            bool isSuccess = true;
-            string returnString = string.Empty;
+            int outstandingLogs = 0;
+            int processedLogs = 0;
+            List<string>? unparsedLogs = null;
+
             try
             {
-                if (Directory.Exists(directoryPath))
-                {
-                    FileSystemWatcher watcher = new FileSystemWatcher
-                    {
-                        Path = directoryPath,
-                        NotifyFilter = NotifyFilters.LastWrite,
-                        Filter = "*.zevtc"
-                    };
-                    watcher.Changed += onChangedHandler;
-                    watcher.EnableRaisingEvents = true;
-                    returnString = $"[INFO] Monitoring directory: {directoryPath}";
-                }
-                else
-                {
-                    isSuccess = false;
-                    returnString = $"[ERROR] Directory does not exist: {directoryPath}";
-                }
+                // Before we do anything, we need to ensure the parsed logs folder exists
+                // to avoid an exception when no logs have been parsed yet
+                if (!Directory.Exists(Configuration.ParsedCombatLogsFilePath))
+                { Directory.CreateDirectory(Configuration.ParsedCombatLogsFilePath); }
+
+                // If the combat directory does not exist, we can't proceed there either
+                if (!Directory.Exists(Configuration.ArcDPSCombatLogFilePath))
+                { throw new Exceptions.ArcDPSFolderNotFoundException("ArcDPS folder not found. Please select a new path."); }
+
+                // 1. Load already-parsed filenames from your marker folder (strips ".parsed")
+                HashSet<string> alreadyParsed = Directory
+                    .EnumerateFiles(Configuration.ParsedCombatLogsFilePath, "*.parsed")
+                    .Select(Path.GetFileNameWithoutExtension)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase)!;
+
+                // 2. Stream source logs and keep only the ones not in the HashSet
+                unparsedLogs = Directory
+                    .EnumerateFiles(Configuration.ArcDPSCombatLogFilePath, "*.zevtc", SearchOption.AllDirectories)
+                    .Where(fullPath => !alreadyParsed.Contains(Path.GetFileName(fullPath)))
+                    .ToList();
+
+                processedLogs = alreadyParsed.Count();
+                outstandingLogs = unparsedLogs.Count();
             }
             catch (Exception ex)
             {
-                isSuccess = false;
-                returnString = $"[ERROR] Unable to monitor directory: {ex.Message}";
+                _ = Logger.Log($"[ERROR] Error retrieving the list of combat log files to process: {ex.Message}");
+                throw;
             }
-            return (isSuccess, returnString);
+
+            return (processedLogs, outstandingLogs, unparsedLogs);
         }
 
-        public static (bool, string) StopMonitoringDirectory(string directoryPath, FileSystemEventHandler onChangedHandler)
+        /// <summary>
+        /// Takes the list of logs that were parsed and calls the function to write a marker file
+        /// </summary>
+        /// <param name="logList"></param>
+        /// <returns></returns>
+        public static bool WriteProcessedLogMarkers(List<(string FilePath, FightMetadata Data)> logList)
         {
-            bool isSuccess = true;
-            string returnString = string.Empty;
+            if (logList == null || logList.Count == 0) { return true; } // nothing to do
+
+            foreach (var log in logList)
+            {
+                WriteProcessedLogMarker(log.FilePath);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Function to write the marker file (.parsed) to the hidden parsed_logs folder
+        /// </summary>
+        /// <param name="processedLogFile"></param>
+        /// <returns></returns>
+        public static bool WriteProcessedLogMarker(string processedLogFile)
+        {
+            bool writtenSuccessfully = true;
 
             try
             {
-                if (Directory.Exists(directoryPath))
+                // Get just the filename from the path as we will create a 0 length file to track we parsed later
+                string parsedLogFileName = Path.GetFileName(processedLogFile);
+                string markerFileName = $"{Configuration.ParsedCombatLogsFilePath}{parsedLogFileName}{Configuration.ParsedCombatLogsExtensionAddon}";
+
+                // Fast Exit if already exists
+                if (File.Exists(markerFileName)) { return writtenSuccessfully; }
+
+                // Directory has not been created yet
+                if (!Directory.Exists(Configuration.ParsedCombatLogsFilePath))
                 {
-                    FileSystemWatcher watcher = new FileSystemWatcher
-                    {
-                        Path = directoryPath,
-                        NotifyFilter = NotifyFilters.LastWrite,
-                        Filter = "*.zevtc"
-                    };
-                    watcher.Changed += onChangedHandler;
-                    watcher.EnableRaisingEvents = true;
-                    returnString = $"[INFO] Monitoring directory: {directoryPath}";
+                    // Create the directory and make it hidden
+                    var dirInfo = Directory.CreateDirectory(Configuration.ParsedCombatLogsFilePath);
+                    dirInfo.Attributes |= FileAttributes.Hidden;
                 }
-                else
-                {
-                    isSuccess = false;
-                    returnString = $"[ERROR] Directory does not exist: {directoryPath}";
-                }
+
+                // Create the marker file
+                using var fs = File.Create($"{Configuration.ParsedCombatLogsFilePath}{parsedLogFileName}{Configuration.ParsedCombatLogsExtensionAddon}");
             }
             catch (Exception ex)
             {
-                isSuccess = false;
-                returnString = $"[ERROR] Unable to monitor directory: {ex.Message}";
+                // Silent failure. All this means is that the files will be parsed again, which is super quick
+                // The DB will not insert the data again...
+                writtenSuccessfully = false;
+                _ = Logger.Log($"[ERROR] Error writing parsed log marker: {ex.Message}");
             }
 
-            return (isSuccess, returnString);
+            return writtenSuccessfully;
         }
 
         #endregion
+
+
     }
 }

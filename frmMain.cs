@@ -1,4 +1,12 @@
 
+using GW2_WvW_Attendance_Uploader.Exceptions;
+using System.Diagnostics;
+using System.Reflection;
+using System.IO.Compression;
+using System.Reflection.Emit;
+using static GW2_WvW_Attendance_Uploader.UploadToken;
+using static System.Windows.Forms.VisualStyles.VisualStyleElement;
+
 namespace GW2_WvW_Attendance_Uploader
 {
     public partial class frmMain : Form
@@ -17,13 +25,22 @@ namespace GW2_WvW_Attendance_Uploader
 
         private NotifyIcon? _trayIcon;
         private ContextMenuStrip? _trayMenu;
+        private System.Windows.Forms.ToolTip _toolTip;
         private bool _hasShownTrayTip = false;
         private Icon? _appIcon;
+
+        private frmLoading _splashScreen;
 
         #endregion
 
         public frmMain(frmLoading splashScreen)
         {
+            // store a reference to the splashScreen object so we can close it later (not in this constructor)
+            _splashScreen = splashScreen;
+
+            InitializeComponent();
+
+            // Grab our icon
             using (var ms = new MemoryStream(Properties.Resources.image_3c0f7cf4))
             {
                 _appIcon = new Icon(ms);
@@ -32,7 +49,12 @@ namespace GW2_WvW_Attendance_Uploader
             this.Visible = false;
             _isLoading = true;
 
-            InitializeComponent();
+            // Get the CURRENT version of the app that is running
+            Version? version = Assembly.GetExecutingAssembly().GetName().Version;
+            string theVersion = version != null ? version.ToString(3) : "0.0.0";
+            Configuration.AppVersion = theVersion;
+            lblVersion.Text = $"Version: {Configuration.AppVersion}";
+            lblVersionMessage.Text = "";
 
             #region Listener activation
 
@@ -56,12 +78,21 @@ namespace GW2_WvW_Attendance_Uploader
 
             InitializeTrayIcon();
 
-            splashScreen.TopMost = true;
-            this.Icon = _appIcon;
+            _toolTip = new System.Windows.Forms.ToolTip();
+            _toolTip.AutoPopDelay = 5000; // How long it stays visible (ms)
+            _toolTip.InitialDelay = 500;  // Delay before appearing (ms)
+            _toolTip.ReshowDelay = 200;   // Delay between subsequent tooltips
+            _toolTip.ShowAlways = true;   // Show even if the form isn't active
+
+            // Attach the hover text to your label
+            _toolTip.SetToolTip(this.lblCombatFileErrors, this.lblCombatFileErrors.Text);
+
+
+            _splashScreen.TopMost = true;
 
             #region Setup the configuration
 
-            splashScreen.UpdateStatus("Loading settings...");
+            _splashScreen.UpdateStatus("Loading settings...");
             _ = Logger.Log("[INITIALIZATION] Loading settings...");
 
             var (loadConfigSuccess, loadConfigError) = Configuration.LoadConfiguration();
@@ -80,7 +111,7 @@ namespace GW2_WvW_Attendance_Uploader
             if (Configuration.ArcDPSCombatLogFilePath == "")
             {
                 // If it cannot locate it through the logic, it will default to what would be ArcDPS default install
-                string detectedPath = CombatParsing.ArcDpsPathDetector.DetectCombatLogDirectory();
+                string detectedPath = Helpers.ArcDpsPathDetector.DetectCombatLogDirectory();
                 // update the configuration with the arc path and set the label
                 Configuration.UpdateConfiguration(theArcDPSPath: detectedPath);
                 lblCombatLogFolder.Text = Configuration.ArcDPSCombatLogFilePath;
@@ -128,8 +159,11 @@ namespace GW2_WvW_Attendance_Uploader
             this.ShowInTaskbar = Configuration.ShowInTaskbar;
             _ = Logger.Log($"[INITIALIZATION] Application showing in taskbar: {Configuration.ShowInTaskbar}...");
 
-            splashScreen.UpdateStatus("Checking for logs...");
-            updateCombatLogInformation("[INITIALIZATION");
+            Logger.CleanupOldLogs(10);
+
+            _splashScreen.UpdateStatus("Checking for logs...");
+            // This function does the retrieve and setting of the values in one shot
+            SetCombatLabelText();
 
             // If we are autoprocessing files, start the file watcher, then, trigger the processing of any outstanding files
             // the timer tick will automatically pick up the files
@@ -137,10 +171,6 @@ namespace GW2_WvW_Attendance_Uploader
 
             #endregion
 
-            // Close the splash screen after the main form is loaded
-            splashScreen.Close();
-
-            _isLoading = false;
         }
 
         #region Tray Icon
@@ -275,7 +305,7 @@ namespace GW2_WvW_Attendance_Uploader
                         _ = Logger.Log("[INFO] Combat log folder was updated...");
 
                         // update the log file information
-                        updateCombatLogInformation("[COMBAT FOLDER CHANGE]");
+                        SetCombatLabelText();
                     }
                     else
                     {
@@ -306,38 +336,38 @@ namespace GW2_WvW_Attendance_Uploader
                 _trayMenu?.Items[1].Enabled = false;
 
                 cmdParse.Enabled = false;
+                cmdUpdateApplication.Enabled = false;
                 cmdModifyCombatFolder.Enabled = false;
                 cmdSaveUploadToken.Enabled = false;
                 cmdParse.Text = "Processing ...";
 
+
+                // Initate the log parser
                 Helpers.DoParseLogs logParser = new Helpers.DoParseLogs();
-                
+
+                // Call the parser
+                // This will either:
+                //   1) return the status of success
+                //   -  throw ArcDPSFolderNotFoundException
+                //   -  thrwo CombatLogRetrievalException
+                //   -  throw NoCombatLogsToParseException
+                //   -  throw MissingSupabaseUploadTokenException
+                //   -  throw InvalidSupabaseUploadTokenException
+                //   -  throw SupabaseUploadException
+                //   -  throw general exception
+
                 var parseLogsResponse = await Task.Run(() => logParser.ParseAndUploadSequentialAsync());
 
-                ///////////////////////////////////////////////
-                /// deal with the response here
-                ///////////////////////////////////////////////
+                // didn't throw so must have succeeded
                 switch (parseLogsResponse.Status)
                 {
-                    case Helpers.ParseLogsResponse.StatusCode.Failed:
-                        SetMessageLabelText($"Uploader encountered a failure on upload.{Environment.NewLine}Please check the logs for more information...", Color.Red);
-                        break;
+                    // Failed should be from the upload failure so double check that (or failure altogether)
+
+                    //case Helpers.ParseLogsResponse.StatusCode.Failed:
+                    //    SetMessageLabelText($"Uploader encountered a failure on upload.{Environment.NewLine}Please check the logs for more information...", Color.Red);
+                    //    break;
                     case Helpers.ParseLogsResponse.StatusCode.PartialSuccess:
                         SetMessageLabelText("Uploader encountered a partial failure...", Color.Red);
-                        break;
-                    case Helpers.ParseLogsResponse.StatusCode.Failed_ArcDPSPath:
-                        SetMessageLabelText("Invalid ArcDPS Path...", Color.Red);
-                        lblCombatLogFolder.BackColor = Color.MistyRose;
-                        break;
-                    case Helpers.ParseLogsResponse.StatusCode.Failed_BadToken:
-                        SetMessageLabelText("Invalid Upload Token...", Color.Red);
-                        lblUploadToken.BackColor = Color.MistyRose;
-                        break;
-                    case Helpers.ParseLogsResponse.StatusCode.Failed_CombatLogRetrieval:
-                        SetMessageLabelText("Uploader encountered an issue retrieving combat logs.{Environment.NewLine}Please check the logs for more information....", Color.Red);
-                        break;
-                    case Helpers.ParseLogsResponse.StatusCode.Failed_NoLogs:
-                        SetMessageLabelText("Uploader found no logs to process....", this.label2.ForeColor);
                         break;
                     case Helpers.ParseLogsResponse.StatusCode.Success:
                         SetMessageLabelText($"Uploaded Successfully: {DateTime.Now.ToString("yyyy-MM-dd hh:mm:ss")}", this.label2.ForeColor);
@@ -345,21 +375,118 @@ namespace GW2_WvW_Attendance_Uploader
                         break;
                 }
             }
+            catch (Exceptions.ArcDPSFolderNotFoundException arcEx)
+            {
+                SetMessageLabelText(arcEx.Message, Color.Red);
+                lblCombatLogFolder.BackColor = Color.MistyRose;
+            }
+            catch (Exceptions.CombatLogRetrievalException clEx)
+            {
+                SetMessageLabelText(clEx.Message, Color.Red);
+            }
+            catch (Exceptions.InvalidSupabaseUploadTokenException itEx)
+            {
+                SetMessageLabelText(itEx.Message, Color.Red);
+                lblUploadToken.BackColor = Color.MistyRose;
+            }
+            catch (Exceptions.MissingSupabaseUploadTokenException mtEx)
+            {
+                SetMessageLabelText(mtEx.Message, Color.Red);
+                lblUploadToken.BackColor = Color.MistyRose;
+            }
+            catch (Exceptions.NoCombatLogsToParseException nclEx)
+            {
+                SetMessageLabelText(nclEx.Message, SystemColors.ControlText);
+            }
+            catch (Exceptions.ParserException pEx)
+            {
+                SetMessageLabelText(pEx.Message, Color.Red);
+            }
+            catch (Exceptions.SupabaseUploadException suEx)
+            {
+                string message = "";
+                if (suEx.TotalSuccessfulCallsToDatabase > 0) { message = $"Partial success. {suEx.TotalSuccessfulCallsToDatabase} calls to database succeeded.{Environment.NewLine}"; }
+                SetMessageLabelText($"{message}{suEx.Message}", Color.Red);
+
+                _ = Logger.Log($"[PARSER ERROR] ** End Parsing {DateTime.Now.ToString("yyyy-MM-dd hh:mm:ss")}");
+                _ = Logger.Log($"            Parsed {suEx.TotalLogFilesParsed} logs in {suEx.TotalTimeSpent.TotalSeconds:F2} seconds...");
+                _ = Logger.Log($"            Total attendees across all files: {suEx.TotalAttendees}...");
+                _ = Logger.Log($"            Total unique attendees across all files: {suEx.TotalUniqueAttendees}...");
+                _ = Logger.Log($"            Total attendees filtered due to duplicate attendance on same combat date: {suEx.TotalAttendees - suEx.TotalUniqueAttendees}");
+                _ = Logger.Log($"            Total attendees stored in database: {suEx.TotalAttendeesStoredToDatabase}");
+                _ = Logger.Log($"            Total attendees filtered in database due to duplicate attendance on same combat date: {suEx.TotalUniqueAttendees - suEx.TotalAttendeesStoredToDatabase}");
+                _ = Logger.Log($"            Total successful calls to database: {suEx.TotalSuccessfulCallsToDatabase}");
+            }
+            catch (Exception ex)
+            {
+                SetMessageLabelText(ex.Message, Color.Red);
+            }
             finally
             {
-                // Reallow changing
+                // Re-allow changing
                 cmdParse.Text = "Process Outstanding Combat Logs";
                 cmdParse.Enabled = true;
+                cmdUpdateApplication.Enabled = true;
                 cmdModifyCombatFolder.Enabled = true;
                 cmdSaveUploadToken.Enabled = true;
 
-                updateCombatLogInformation("[PARSER]");
+                SetCombatLabelText();
 
                 _trayMenu?.Items[1].Enabled = true;
 
                 chkProcessFilesOnStartup.Enabled = true;
 
                 _timerProtector = false; // let the timer do its thing again
+            }
+        }
+
+        /// <summary>
+        /// Update application click handler
+        /// </summary>
+        /// <param name="sender"></param>
+        /// <param name="e"></param>
+        private async void cmdUpdateApplication_Click(object sender, EventArgs e)
+        {
+            this.combatLogProcessTimer.Enabled = false;
+
+            // utilize the splash screen here??
+            frmLoading downloadSplash = new frmLoading();
+            downloadSplash.Show(this);
+            downloadSplash.UpdateStatus("Downloading zip file...");
+
+            this.Enabled = false;
+            string downloadUrl = $"https://gw2-wvw-attendance.vercel.app//GW2_WvW_Attendance_Uploader_{Configuration.LatestVersion}.zip";
+            string currentExePath = Environment.ProcessPath!; // Gets the exact path of your running .exe
+            string tempZipPath = Path.Combine(Path.GetTempPath(), $"GW2_WvW_Attendance_Uploader_{Configuration.LatestVersion}.zip");
+            string tempExtractDir = Path.Combine(Path.GetTempPath(), "GW2_WvW_Attendance_Uploader_Update_Extracted");
+            string tempExePath = Path.Combine(tempExtractDir, "GW2_WvW_Attendance_Uploader.exe"); // Exact name of your .exe inside the zip
+
+            try
+            {
+                // 1. Download the .zip
+                using (HttpClient client = new HttpClient())
+                {
+                    byte[] zipBytes = await client.GetByteArrayAsync(downloadUrl);
+                    await File.WriteAllBytesAsync(tempZipPath, zipBytes);
+                }
+
+                // 2. Clean old temp folder if it exists, then extract
+                if (Directory.Exists(tempExtractDir))
+                    Directory.Delete(tempExtractDir, recursive: true);
+
+                ZipFile.ExtractToDirectory(tempZipPath, tempExtractDir);
+
+                // 3. Clean up the zip file and swap the extracted .exe
+                File.Delete(tempZipPath);
+                Helpers.LauncherUpdater.LaunchUpdaterAndExit(currentExePath, tempExePath);
+            }
+            catch (Exception ex)
+            {
+                // display that the update failed and re-enable everything
+                MessageBox.Show($"Update failed: {ex.Message}", "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                cmdUpdateApplication.Enabled = true;
+                downloadSplash.Close();
+                this.Enabled = true;
             }
         }
 
@@ -529,7 +656,7 @@ namespace GW2_WvW_Attendance_Uploader
         }
 
         private void combatLogProcessTimer_Tick(object sender, EventArgs e)
-        { 
+        {
             // we don't want the timer tick to activate anything while we are in the midst of processing any logs
             if (_timerProtector == false && _autoProcessFiles == true)
             {
@@ -537,38 +664,156 @@ namespace GW2_WvW_Attendance_Uploader
             }
 
             // update the screen with new stats
-            updateCombatLogInformation("[TIMER TICK]");
+            SetCombatLabelText();
         }
 
-        private void updateCombatLogInformation(string logStage)
-        {
-            var (success, processedLogs, unprocessedLogs, message) = CombatLogFilesHelper.RetrieveCombatLogInformation();
-            if (!success)
-            {
-                _ = Logger.Log($"{logStage} FAILURE: Failed to retrieve combat log information: {message}...");
-                SetMessageLabelText($"There was an issue retrieving combat log information.{Environment.NewLine} {message}...", Color.MistyRose);
-                
+        #region Helper functions to set data on screen
 
-                if (message != null && message.StartsWith("ArcDPS folder not found."))
-                {
-                    lblCombatLogFolder.BackColor = Color.MistyRose;
-                }
-            }
-            else
-            {
-                //SetMessageLabelText("", Color.MistyRose);
-                //lblCombatLogFolder.BackColor = SystemColors.Window;
-                this.lblTotalCombatLogsProcessed.Text = processedLogs.ToString();
-                this.lblCombatLogsToParse.Text = unprocessedLogs?.Count().ToString();
-
-                _ = Logger.Log($"{logStage} Combat log information. Processed: {processedLogs}...    Unprocessed: {unprocessedLogs?.Count()}...");
-            }
-        }
-
+        /// <summary>
+        /// Sets the text and color on the error message label
+        /// </summary>
+        /// <param name="text"></param>
+        /// <param name="fontColor"></param>
         private void SetMessageLabelText(string text, Color fontColor)
         {
             this.lblCombatFileErrors.Text = text;
             this.lblCombatFileErrors.ForeColor = fontColor;
+            _toolTip.SetToolTip(this.lblCombatFileErrors, this.lblCombatFileErrors.Text);
         }
+        private void SetVersionLabelText(string text, Color fontColor)
+        {
+            this.lblVersionMessage.Text = text;
+            this.lblVersionMessage.ForeColor = fontColor;
+        }
+
+
+
+        /// <summary>
+        /// Sets the counts on the labels OR the error associated with not being able to do so
+        /// </summary>
+        private void SetCombatLabelText()
+        {
+            try
+            {
+                // Retrieve the log data
+                var (processedLogCount, outstandingLogCount, logsToProcess) = Helpers.HelperFunctions.RetrieveCombatLogData();
+
+                // Update the labels
+                this.lblCombatLogsToParse.Text = outstandingLogCount.ToString();
+                this.lblTotalCombatLogsProcessed.Text = processedLogCount.ToString();
+            }
+            catch (Exceptions.ArcDPSFolderNotFoundException ax)
+            {
+                SetMessageLabelText(ax.Message, Color.MistyRose);
+                // Hash out the text on the labels and let the caller manage the error text
+                this.lblCombatLogsToParse.Text = "- - -";
+                this.lblTotalCombatLogsProcessed.Text = "- - -";
+
+                // Because it is specifically due to a missing folder, mark the folder as red to correct
+                lblCombatLogFolder.BackColor = Color.MistyRose;
+
+                // Log our error
+                _ = Logger.Log($"[ERROR] Error updating combat log counts: {ax.Message}");
+            }
+            catch (Exception ex)
+            {
+                SetMessageLabelText(ex.Message, Color.MistyRose);
+
+                // Hash out the text on the labels and let the caller manage the error text
+                this.lblCombatLogsToParse.Text = "- - -";
+                this.lblTotalCombatLogsProcessed.Text = "- - -";
+
+                // Log our error
+                _ = Logger.Log($"[ERROR] Error updating combat log counts: {ex.Message}");
+            }
+        }
+
+        private void SetFormEnablement(bool enabled)
+        {
+            // Don't let anything happen
+            this.grpArcDPS.Enabled = enabled;
+            this.grpGW2Configurations.Enabled = enabled;
+            this.grpHygienAndPreferences.Enabled = enabled;
+            this.grpProcessingInformation.Enabled = enabled;
+            this.cmdParse.Enabled = enabled;
+
+            this.combatLogProcessTimer.Enabled = enabled;
+        }
+
+        #endregion
+
+        /// <summary>
+        /// Because we cannot await in the constructor, awaited pre validation checks are done in the shown handler
+        /// We have two calls that we want to both happen so each have their own try blocks
+        /// </summary>
+        /// <param name="sender"></param>
+        /// <param name="e"></param>
+        private async void frmMain_Shown(object sender, EventArgs e)
+        {
+            // Try to validate the token
+            try
+            {
+                _splashScreen.UpdateStatus("Validating token...");
+                var valid = await UploadToken.Validate();
+            }
+            catch (MissingSupabaseUploadTokenException)
+            {
+                // Light red/pink is usually easier to read than pure Color.Red
+                lblUploadToken.BackColor = Color.MistyRose; // otherwise Window
+                SetMessageLabelText("Please check your upload token...", Color.Red);
+            }
+            catch (InvalidSupabaseUploadTokenException)
+            {
+                // Light red/pink is usually easier to read than pure Color.Red
+                lblUploadToken.BackColor = Color.MistyRose; // otherwise Window
+                SetMessageLabelText($"Upload token marked as invalid or inactive.{Environment.NewLine}Please check your upload token...", Color.Red);
+            }
+            catch (Exception)
+            {
+                // no idea what happened.. it will get caught elsewhere
+            }
+
+            // Check the application version
+            try
+            {
+                _splashScreen.UpdateStatus("Checking application version...");
+                var versionCheckResponse = await Supabase.VersionCheck.CheckVersion(Configuration.AppVersion, "windows");
+                if (versionCheckResponse != null)
+                {
+                    Configuration.LatestVersion = versionCheckResponse?.LatestVersion ?? "";
+                    // we are forcing an update due to being too far out of date
+                    if (versionCheckResponse.ForceUpdate)
+                    {
+                        // disable anything to process etc so they cannot proceed
+                        SetFormEnablement(false);
+                        SetVersionLabelText("Application out of date. Update to proceed!", Color.Red);
+                        cmdUpdateApplication.Visible = true;
+
+                    }
+                    else if (versionCheckResponse.UpdateAvailable)
+                    {
+                        SetVersionLabelText($"Application update available: {versionCheckResponse.LatestVersion}", SystemColors.ControlText);
+                        cmdUpdateApplication.Visible = true;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // not critical failure, so, ignore it. If it is a real issue it will get caught later
+            }
+            finally
+            {
+                _splashScreen.Close();
+                // incidate we are done loading
+                _isLoading = false;
+
+                // Activate it
+                if (this.WindowState != FormWindowState.Minimized)
+                {
+                    this.Activate();
+                }
+            }
+        }
+
     }
 }

@@ -1,4 +1,4 @@
-﻿namespace GW2_WvW_Attendance_Uploader
+﻿namespace GW2_WvW_Attendance_Uploader.Exceptions
 {
     public class ParserException : Exception
     {

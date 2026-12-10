@@ -8,12 +8,19 @@ namespace GW2_WvW_Attendance_Uploader.Parser
 {
     public class EvtcParser
     {
+        /// <summary>
+        /// A very slim version of the parser to only capture attendance data
+        /// Because we are not going into the combat details, the overhead is very small and fast
+        /// </summary>
+        /// <param name="filePath"></param>
+        /// <returns></returns>
+        /// <exception cref="Exceptions.ParserException"></exception>
         public static FightMetadata? ParseMetadata(string filePath)
         {
             // Ensure the file exists
             if (!File.Exists(filePath))
             {
-                throw new ParserException($"File {filePath} does not exist");
+                throw new Exceptions.ParserException($"File {filePath} does not exist");
             }
             // Ensure it has the proper extension
             bool validExtension = filePath.EndsWith(".zevtc", StringComparison.OrdinalIgnoreCase) ||
@@ -21,7 +28,7 @@ namespace GW2_WvW_Attendance_Uploader.Parser
                                   filePath.EndsWith(".evtc.zip", StringComparison.OrdinalIgnoreCase);
             if (!validExtension)
             {
-                throw new ParserException($"File {filePath} is not a valid EVTC file");
+                throw new Exceptions.ParserException($"File {filePath} is not a valid EVTC file");
             }
 
 
@@ -43,7 +50,7 @@ namespace GW2_WvW_Attendance_Uploader.Parser
                 archive = new ZipArchive(fileStream, ZipArchiveMode.Read);
                 if (archive.Entries.Count != 1)
                 {
-                    throw new ParserException($"File {filePath} is not a valid compressed EVTC file");
+                    throw new Exceptions.ParserException($"File {filePath} is not a valid compressed EVTC file");
                 }
 
                 unzippedStream = archive.Entries[0].Open();
@@ -176,7 +183,6 @@ namespace GW2_WvW_Attendance_Uploader.Parser
                         break; // Stream ended naturally or safely interrupted
                     }
                 }
-
             }
 
             finally

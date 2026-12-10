@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Net;
 using System.Collections.Generic;
 using System.Net.Http.Json;
 using System.Text;
@@ -17,6 +18,9 @@ namespace GW2_WvW_Attendance_Uploader.Supabase
 
         [JsonPropertyName("error")]
         public string? Error { get; set; }
+
+        [JsonPropertyName("appversion")]
+        public string? AppVersion { get; set; }
     }
 
     internal record ValidateTokenRequest(
@@ -30,7 +34,7 @@ namespace GW2_WvW_Attendance_Uploader.Supabase
             Timeout = TimeSpan.FromSeconds(30)
         };
 
-        internal static async Task<ValidateTokenResponse?> ValidateToken(string uploadToken)
+        internal static async Task<bool> ValidateToken(string uploadToken)
         {
             try
             {
@@ -56,19 +60,32 @@ namespace GW2_WvW_Attendance_Uploader.Supabase
                 if (!response.IsSuccessStatusCode)
                 {
                     string errorDetail = result?.Error ?? responseBody;
-                    _ = Logger.Log($"[VALIDATION] [ERROR] Supabase request failed ({(int)response.StatusCode}): {errorDetail}");
+
+                    // any failure results in a throw
+                    switch (response.StatusCode)
+                    {
+                        case HttpStatusCode.BadRequest:
+                            // 400: Missing token
+                            throw new Exceptions.MissingSupabaseUploadTokenException($"[VALIDATION] ERROR: {errorDetail}");
+                        case HttpStatusCode.Unauthorized:
+                            // 401: Unauthorized
+                            throw new Exceptions.InvalidSupabaseUploadTokenException($"[VALIDATION] ERROR: {errorDetail}");
+                        default:
+                            // 500: or any other response to return
+                            throw new Exception($"[VALIDATION] ERROR: {errorDetail}");
+                    }
                 }
                 else
                 {
                     _ = Logger.Log("[VALIDATION] Token validated successfully...");
                 }
 
-                return result;
+                return true;
             }
             catch (Exception ex)
             {
                 _ = Logger.Log($"[VALIDATION] [ERROR] Exception in Supabase token validation: {ex.Message}");
-                return null;
+                throw;
             }
         }
     }

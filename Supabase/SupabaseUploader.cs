@@ -76,6 +76,7 @@ namespace GW2_WvW_Attendance_Uploader.Supabase
                 // Required Supabase Edge Function headers
                 request.Headers.Add("apikey", SupabaseConstants.SupabaseAnonKey);
                 request.Headers.Add("x-upload-token", Configuration.UploadToken);
+                request.Headers.Add("x-app-version", Configuration.AppVersion);
                 request.Content = JsonContent.Create(payload);
 
                 // Send the call to Supabase
@@ -95,17 +96,17 @@ namespace GW2_WvW_Attendance_Uploader.Supabase
                 {
                     string errorDetail = result?.Error ?? responseBody;
                     _ = Logger.Log($"[ERROR] Supabase upload failed ({(int)response.StatusCode}): {errorDetail}");
+                    throw new Exceptions.SupabaseUploadException($"[ERROR] Supabase upload failed ({(int)response.StatusCode}): {errorDetail}");
                 }
 
                 return result; // I already checked for null above and threw an exception to the catch so we should be fine
             }
+            catch(Exceptions.SupabaseUploadException)
+            { throw; }
             catch (Exception ex)
             {
-                UploadAttendanceResponse exceptionResult = new UploadAttendanceResponse();
-                exceptionResult.Success = false;
-                exceptionResult.Error = $"[ERROR] Exception in SupabaseUploader.UploadAttendanceData: {ex.Message}";
-                _ = Logger.Log($"[ERROR] Exception in SupabaseUploader.UploadAttendanceData: {ex.Message}");
-                return exceptionResult;
+                // only throw an upload exception
+                throw new Exceptions.SupabaseUploadException($"[ERROR] Exception in SupabaseUploader.UploadAttendanceData: {ex.Message}", ex);
             }
         }
     }

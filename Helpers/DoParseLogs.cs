@@ -42,56 +42,41 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
         {
             ParseLogsResponse response = new ParseLogsResponse();
 
-            if (!Directory.Exists(Configuration.ArcDPSCombatLogFilePath))
-            {
-                _ = Logger.Log($"[ERROR] Could not locate directory {Configuration.ArcDPSCombatLogFilePath}");
-                response.Status = ParseLogsResponse.StatusCode.Failed_ArcDPSPath;
-                response.ErrorMessage = $"[ERROR] Could not locate directory {Configuration.ArcDPSCombatLogFilePath}";
-                return response;
-            }
+            // This will either:
+            //   1) return the data
+            //   2) return ArcDPS folder exception
+            //   3) general exception
+            // It will bubble to the main form to handle
+            var (processedLogCount, outstandingLogCount, combatLogsToParse) = HelperFunctions.RetrieveCombatLogData();
 
-            // always re-grab combat logs fresh inside here
-            var (success, processedLogs, combatLogsToParse, message) = CombatLogFilesHelper.RetrieveCombatLogInformation();
-            if (!success)
-            {
-                _ = Logger.Log($"[ERROR] Could not retrieve log files {message}");
-                response.Status = ParseLogsResponse.StatusCode.Failed_CombatLogRetrieval;
-                response.ErrorMessage = $"[ERROR] Could not retrieve log files {message}";
-                return response;
-            }
-
+            // If we got no logs, throw No Logs exception and let the main form handle it
             if (combatLogsToParse == null || combatLogsToParse?.Count == 0)
-            {
-                _ = Logger.Log("[INFO] No combat logs to parse");
-                response.Status = ParseLogsResponse.StatusCode.Failed_NoLogs;
-                response.ErrorMessage = "[INFO] No combat logs to parse";
-                return response;
-            }
-
-
+            { throw new Exceptions.NoCombatLogsToParseException("[INFO] No combat logs to parse"); }
 
             // Check if our token is ok or not
             UploadToken.TokenStatus tokenStatus = UploadToken.GetStatus();
+            // We already know the token is invalid so throw
             if (tokenStatus == UploadToken.TokenStatus.Invalid)
-            {
-                response.Status = ParseLogsResponse.StatusCode.Failed_BadToken;
-                response.ErrorMessage = "[ERROR] Invalid token. Please re-enter and try again.";
-                return response;
-            }
+            { throw new Exceptions.InvalidSupabaseUploadTokenException("[ERROR] Invalid token. Please re-enter and try again."); }
+
+            // Either expired or unknown, so attempt to validate
             if (tokenStatus == UploadToken.TokenStatus.Expired || tokenStatus == UploadToken.TokenStatus.Unknown)
             {
                 // Attempt to validate it
+                // This will either:
+                //   1) return the status of valid
+                //   2) throw MissingSupabaseUploadTokenException
+                //   3) throw InvalidSupabaseUploadTokenException
+                //   3) throw general exception
+                // It will bubble to the main form to handle
                 tokenStatus = await UploadToken.Validate();
 
-                // if it is still not valid, return
-                if (tokenStatus != UploadToken.TokenStatus.Valid)
-                {
-                    response.Status = ParseLogsResponse.StatusCode.Failed_BadToken;
-                    response.ErrorMessage = $"[ERROR] Token validation failed: {tokenStatus}...";
-                    return response;
-                }
+                // Because the function always returns if valid and throws if not,
+                // nothing more for us to do with it
             }
 
+
+            // Now start with the actual parsing
             DateTime start = DateTime.Now;
             _ = Logger.Log($"[PARSER] ** Begin Parsing {start.ToString("yyyy-MM-dd hh:mm:ss")}");
 
@@ -122,8 +107,9 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
                     response.TotalNonWvWLogs++;
                     currentBatchLogs.Add((filePath, fightData));
                     _ = Logger.Log($"[PARSER]    Non-WvW file detected {filePath}. Skipping attendance data...");
-                    continue;
+                    continue; // jump out and start the next cycle
                 }
+
 
                 // Resume processing since this is a WvW file
                 response.TotalLogFilesParsed++;
@@ -154,26 +140,58 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
                 // Once unique attendees hit 300+, ship to Supabase, mark batch logs parsed, and reset
                 if (uniqueAttendees.Count >= 300)
                 {
-                    Supabase.UploadAttendanceResponse uploadResponse = await FlushBatchAsync(uniqueAttendees, currentBatchLogs);
-
-                    // set the supabase response into the response object
-                    response.UploadAttendanceResponseList.Add(uploadResponse);
-                    response.Status = GetMyStatus(uploadResponse.Success, response.Status);
+                    // This will either
+                    //   1) return a valid response
+                    //   2) throw SupabaseUploadException
+                    // We want to catch so we can update the data related to what was uploaded so far
+                    try
+                    {
+                        Supabase.UploadAttendanceResponse uploadResponse = await FlushBatchAsync(uniqueAttendees, currentBatchLogs);
+                        // set the supabase response into the response object
+                        response.UploadAttendanceResponseList.Add(uploadResponse);
+                        response.Status = GetMyStatus(uploadResponse.Success, response.Status); // the notion may be defunct as i throw an anything non success
+                    }
+                    catch(Exceptions.SupabaseUploadException suEx)
+                    {
+                        suEx.TotalLogFilesParsed = response.TotalLogFilesParsed;
+                        suEx.TotalAttendees = response.TotalAttendeesDetected;
+                        suEx.TotalUniqueAttendees = response.TotalUniqueAttendeesFoundInLogs;
+                        // This being > 0 denotes a partial success
+                        suEx.TotalSuccessfulCallsToDatabase = response.UploadAttendanceResponseList.Count();
+                        suEx.TotalTimeSpent = DateTime.Now - start;
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        throw;
+                    }
                 }
             }
 
             // Flush any remaining attendees (< 300) at the end
-            if (uniqueAttendees.Count > 0)
+            if (uniqueAttendees.Count > 300)
             {
-                Supabase.UploadAttendanceResponse? uploadResponse = await FlushBatchAsync(uniqueAttendees, currentBatchLogs);
-                // set the supabase response into the response object
-                response.UploadAttendanceResponseList.Add(uploadResponse);
-                response.Status = GetMyStatus(uploadResponse.Success, response.Status);
+                try
+                {
+                    Supabase.UploadAttendanceResponse uploadResponse = await FlushBatchAsync(uniqueAttendees, currentBatchLogs);
+                    // set the supabase response into the response object
+                    response.UploadAttendanceResponseList.Add(uploadResponse);
+                    response.Status = GetMyStatus(uploadResponse.Success, response.Status); // the notion may be defunct as i throw an anything non success
+                }
+                catch (Exceptions.SupabaseUploadException suEx)
+                {
+                    suEx.TotalLogFilesParsed = response.TotalLogFilesParsed;
+                    suEx.TotalAttendees = response.TotalAttendeesDetected;
+                    suEx.TotalUniqueAttendees = response.TotalUniqueAttendeesFoundInLogs;
+                    // This being > 0 denotes a partial success
+                    suEx.TotalSuccessfulCallsToDatabase = response.UploadAttendanceResponseList.Count();
+                    suEx.TotalTimeSpent = DateTime.Now - start;
+                    throw;
+                }
             }
 
             DateTime end = DateTime.Now;
             TimeSpan duration = end - start;
-            StringBuilder logLine = new StringBuilder();
             _ = Logger.Log($"[PARSER] ** End Parsing {end.ToString("yyyy-MM-dd hh:mm:ss")}");
             _ = Logger.Log($"            Parsed {response.TotalLogFilesParsed} logs in {duration.TotalSeconds:F2} seconds...");
             _ = Logger.Log($"            Total attendees across all files: {response.TotalAttendeesDetected}...");
@@ -208,17 +226,16 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
                 if (uploadResponse is { Success: true })
                 {
                     // 2. Mark only this uploaded batch's files as .parsed (only if the upload succeeded)
-                    bool logged = CombatLogFilesHelper.WriteProcessedLogMarkers(batchLogs);
+                    bool logged = HelperFunctions.WriteProcessedLogMarkers(batchLogs);
                     _ = Logger.Log($"[PARSER] Successfully marked {batchLogs.Count} combat files as parsed: {logged}...");
                 }
             }
+            catch (Exceptions.SupabaseUploadException)
+            { throw; }
             catch (Exception ex)
             {
-                if (uploadResponse == null) { uploadResponse = new Supabase.UploadAttendanceResponse(); }
-                uploadResponse.Success = false;
-                uploadResponse.Error = $"[UPLOADER] ERROR uploading to Supabase: {ex.Message}";
                 _ = Logger.Log($"[UPLOADER] ERROR uploading to Supabase: {ex.Message}");
-
+                throw new Exceptions.SupabaseUploadException($"[UPLOADER] ERROR uploading to Supabase: {ex.Message}", ex);
             }
             finally
             {
@@ -239,7 +256,7 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
                 var uploadResponse = await Supabase.SupabaseUploader.UploadAttendanceData(fightData);
 
                 // Throw into the catch so we always have a response object (despite the warning at the bottom)
-                if (uploadResponse == null) { throw new Exception("Null response from upload call"); }
+                if (uploadResponse == null) { throw new Exceptions.SupabaseUploadException("[UPLOADER] ERROR Null response from upload call"); }
 
                 // Not null so we can log data pertaining to the response
                 _ = Logger.Log($"[UPLOADER] Upload successful:    {uploadResponse?.Success ?? false}... ");
@@ -253,13 +270,13 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
 
                 return uploadResponse; // I already checked for null and threw into the catch so we should be fine here
             }
+            catch(Exceptions.SupabaseUploadException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                Supabase.UploadAttendanceResponse exceptionResponse = new Supabase.UploadAttendanceResponse();
-                exceptionResponse.Success = false;
-                exceptionResponse.Error = $"[UPLOADER] ERROR uploading to Supabase: {ex.Message}";
-                _ = Logger.Log($"[UPLOADER] ERROR uploading to Supabase: {ex.Message}");
-                return exceptionResponse;
+                throw new Exceptions.SupabaseUploadException($"[UPLOADER] ERROR: {ex.Message}", ex); ;
             }
         }
 

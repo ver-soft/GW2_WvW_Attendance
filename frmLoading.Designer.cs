@@ -38,7 +38,7 @@
             // 
             picLoading.BackgroundImageLayout = ImageLayout.None;
             picLoading.Dock = DockStyle.Fill;
-            picLoading.Image = GW2_WvW_Attendance_Uploader.Properties.Resources.cnh6jfkio9vg1;
+            picLoading.Image = Properties.Resources.cnh6jfkio9vg1;
             picLoading.Location = new Point(0, 0);
             picLoading.Name = "picLoading";
             picLoading.Size = new Size(584, 304);
@@ -53,11 +53,11 @@
             lblTitle.BackColor = SystemColors.Control;
             lblTitle.Font = new Font("Segoe UI", 21.75F, FontStyle.Bold, GraphicsUnit.Point, 0);
             lblTitle.ForeColor = Color.White;
-            lblTitle.Location = new Point(138, 9);
+            lblTitle.Location = new Point(111, 9);
             lblTitle.Name = "lblTitle";
-            lblTitle.Size = new Size(446, 40);
+            lblTitle.Size = new Size(466, 40);
             lblTitle.TabIndex = 1;
-            lblTitle.Text = "GW2 Guild Combat Attendance";
+            lblTitle.Text = "GW2 WvW Attendance Uploader";
             // 
             // lblStatus
             // 
@@ -79,6 +79,7 @@
             Controls.Add(picLoading);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             Name = "frmLoading";
+            ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
             Load += frmLoading_Load;
             ((System.ComponentModel.ISupportInitialize)picLoading).EndInit();

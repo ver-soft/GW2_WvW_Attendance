@@ -5,10 +5,12 @@
         // Only allow 1 thread to enter at a time
         private static readonly SemaphoreSlim _fileLock = new SemaphoreSlim(1, 1);
 
-        // ---------------------------------------------
-        // Log a standard message to the log file 
-        // Make it thread safe so multiple threads can log at the same time
-        // ---------------------------------------------
+        /// <summary>
+        /// Log a standard message to the log file
+        /// Make it thread safe so multiple threads can log at the same time
+        /// </summary>
+        /// <param name="message"></param>
+        /// <returns></returns>
         internal static async Task Log(string message)
         {
             // Ensure the log directory exists
@@ -35,10 +37,11 @@
             }
         }
 
-        // ---------------------------------------------
-        // We don't want clutter on the users drive so 
-        // we will only keep x days of logs
-        // ---------------------------------------------
+        /// <summary>
+        ///  We don't want clutter on the users drive so 
+        ///  we will only keep x days of logs
+        /// </summary>
+        /// <param name="maxLogs"></param>
         internal static void CleanupOldLogs(int maxLogs)
         {
             // Implement logic to clean up old log files, keeping only the most recent 'maxLogs' files.
