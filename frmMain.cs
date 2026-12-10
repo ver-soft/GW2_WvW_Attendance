@@ -261,6 +261,7 @@ namespace GW2_WvW_Attendance_Uploader
                     {
                         // Make the window a normal color
                         lblUploadToken.BackColor = SystemColors.Window;
+                        SetMessageLabelText("", SystemColors.Window);
                         _ = Logger.Log("[INFO] Upload token was updated...");
                     }
                 }

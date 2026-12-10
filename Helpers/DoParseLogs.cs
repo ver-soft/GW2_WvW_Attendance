@@ -169,7 +169,7 @@ namespace GW2_WvW_Attendance_Uploader.Helpers
             }
 
             // Flush any remaining attendees (< 300) at the end
-            if (uniqueAttendees.Count > 300)
+            if (uniqueAttendees.Count > 0)
             {
                 try
                 {
